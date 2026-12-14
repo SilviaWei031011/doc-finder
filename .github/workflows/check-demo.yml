@@ -1,0 +1,73 @@
+name: Check and wake Doc Finder
+
+on:
+  schedule:
+    # 08:17 Asia/Taipei. Avoid the top of the hour on shared runners.
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: doc-finder-demo
+  cancel-in-progress: false
+
+jobs:
+  check-demo:
+    if: github.repository == 'SilviaWei031011/doc-finder' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install Playwright for the runner's Google Chrome
+        run: npm install --no-save --no-package-lock --ignore-scripts --no-fund --no-audit playwright-core@1.66.0
+
+      - name: Wake the public demo if asleep and verify the PDF uploader
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright-core';
+          import { appendFileSync } from 'node:fs';
+          import { setTimeout as delay } from 'node:timers/promises';
+
+          const url = 'https://doc-finder.streamlit.app/';
+          const browser = await chromium.launch({ channel: 'chrome', headless: true });
+          try {
+            const page = await browser.newPage({ locale: 'en-US' });
+            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+
+            // Community Cloud may replace the sleep page with an iframe during startup.
+            const deadline = Date.now() + 6 * 60_000;
+            let clicked = false;
+            let ready = false;
+            while (!ready && Date.now() < deadline) {
+              for (const frame of page.frames()) {
+                if (!frame.url().startsWith(url)) continue;
+                const wake = frame.getByRole('button', { name: /^Yes, get this app back up!?$/i });
+                if (!clicked && await wake.isVisible()) {
+                  await wake.click({ timeout: 15_000 });
+                  clicked = true;
+                  console.log('Clicked the Streamlit wake button. Waiting for Doc Finder.');
+                  break;
+                }
+
+                const heading = frame.getByRole('heading', { name: /英文文献反查系统/ });
+                const browse = frame.getByRole('button', { name: 'Browse files', exact: true });
+                if (await heading.isVisible() && await browse.isVisible() &&
+                    await browse.isEnabled({ timeout: 5_000 })) {
+                  ready = true;
+                  break;
+                }
+              }
+              if (!ready) await delay(2_000);
+            }
+            if (!ready) {
+              throw new Error('Doc Finder did not become ready. Page title: ' + await page.title());
+            }
+
+            const status = clicked ? 'Woke the sleeping demo.' : 'The demo was already awake.';
+            const result = status + ' Verified the Doc Finder heading and enabled PDF upload button.';
+            console.log(result);
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, '[Doc Finder](' + url + ') — ' + result + '\n');
+          } finally {
+            await browser.close();
+          }
+          JS
