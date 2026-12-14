@@ -244,6 +244,14 @@ If BGE-M3 is relevant to academic work using this tool, please refer to the orig
 }
 ```
 
+## Author
+
+Yushan Wei (卫雨杉)
+
+Homepage: <https://silviawei031011.github.io/>
+
+Copyright (C) 2026 Yushan Wei
+
 ## License
 
 Doc Finder is currently distributed under the [GNU Affero General Public License v3.0](LICENSE).
